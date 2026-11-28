@@ -2,13 +2,25 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { createTools } from "./tools.ts";
+import type { createWriteTools } from "./write/write-tools.ts";
 
 function jsonResult(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
 }
 
-/** Registers every read-only tool. No tool defined here may take a write/delete/mutate argument path. */
-export function buildServer(tools: ReturnType<typeof createTools>): McpServer {
+/**
+ * Registers every tool: the 9 redacted read-only tools, plus the 3
+ * narrow write tools (create_task, update_task_status,
+ * add_activity_log_entry — see CLAUDE.md for the scope decision). This
+ * file itself never imports anything write-capable; it only calls
+ * methods on the objects passed in, which `index.ts` builds from
+ * `src/write/`, the one directory `check-no-write-tools.mjs` allows to
+ * import encrypt/lease/upload-capable symbols.
+ */
+export function buildServer(
+  tools: ReturnType<typeof createTools>,
+  writeTools: ReturnType<typeof createWriteTools>,
+): McpServer {
   const server = new McpServer({ name: "advocatra-mcp", version: "0.0.0" });
 
   server.registerTool(
@@ -103,6 +115,45 @@ export function buildServer(tools: ReturnType<typeof createTools>): McpServer {
       inputSchema: { query: z.string().min(1) },
     },
     async (args) => jsonResult(await tools.search(args)),
+  );
+
+  server.registerTool(
+    "create_task",
+    {
+      description: "Create a new task on a matter.",
+      inputSchema: {
+        matterId: z.string(),
+        title: z.string().min(1),
+        dueDate: z.iso.date().optional(),
+        assignedTo: z.string().optional(),
+        reminderDate: z.iso.date().optional(),
+      },
+    },
+    async (args) => jsonResult(await writeTools.create_task(args)),
+  );
+
+  server.registerTool(
+    "update_task_status",
+    {
+      description: "Mark a task open or done.",
+      inputSchema: { taskId: z.string(), status: z.enum(["open", "done"]) },
+    },
+    async (args) => jsonResult(await writeTools.update_task_status(args)),
+  );
+
+  server.registerTool(
+    "add_activity_log_entry",
+    {
+      description:
+        "Append an activity-log entry to a matter (e.g. a call or filing you just made).",
+      inputSchema: {
+        matterId: z.string(),
+        type: z.string().min(1),
+        description: z.string().min(1),
+        actor: z.string().optional(),
+      },
+    },
+    async (args) => jsonResult(await writeTools.add_activity_log_entry(args)),
   );
 
   return server;
