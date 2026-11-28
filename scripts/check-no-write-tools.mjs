@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// Mechanically enforces this repo's one safety rule: read-only, always.
-// Scans src/**/*.ts (excluding tests) for imports from @advocatra/crypto,
-// @advocatra/vault or @advocatra/sync and fails if anything outside a
-// short, explicit allowlist is imported — in particular, every function
-// that creates a vault, wraps/encrypts data, or acquires the editing
-// lease (a precondition for uploading). Adding a new import here must be
-// a deliberate, reviewed change to this list, not an accident.
+// Mechanically enforces this repo's safety rule: read-only everywhere
+// except a small, explicit write surface. Scans src/**/*.ts (excluding
+// tests) for imports from @advocatra/crypto, @advocatra/vault or
+// @advocatra/sync and fails if anything outside an allowlist is
+// imported. There are two allowlists, chosen by path: files under
+// src/write/ (the only place a vault mutation may happen — see
+// CLAUDE.md) may import a wider set, including encryptVaultSnapshot and
+// the lease schema; every other file — tools.ts and server.ts included —
+// is held to the original, strictly read-only list. Adding a new import
+// anywhere, or widening either list, must be a deliberate, reviewed
+// change, not an accident.
 //
 // Handles both `import type { X } from "pkg"` (whole-statement type-only)
 // and `import { type X } from "pkg"` (per-name modifier) — allowlist
@@ -17,7 +21,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-const ALLOWED = {
+const STRICT_ALLOWED = {
   "@advocatra/crypto": new Set([
     "base64ToBytes",
     "EncryptedEnvelopeSchema",
@@ -42,6 +46,25 @@ const ALLOWED = {
   "@advocatra/sync": new Set([]),
 };
 
+// Only src/write/ may import these: the primitives behind
+// create_task/update_task_status/add_activity_log_entry's mutate→
+// encrypt→upload path. Nothing here creates a vault, touches a
+// taxpayer/matter/correspondence/document write, or bypasses the
+// lease/revision checks — see CLAUDE.md's scope decision.
+const WRITE_ALLOWED = {
+  "@advocatra/crypto": STRICT_ALLOWED["@advocatra/crypto"],
+  "@advocatra/vault": new Set([
+    ...STRICT_ALLOWED["@advocatra/vault"],
+    "encryptVaultSnapshot",
+    "VaultRecordsSchema",
+  ]),
+  "@advocatra/sync": new Set(["EditingLeaseSchema", "EditingLease"]),
+};
+
+function allowlistFor(file) {
+  return file.startsWith("src/write/") ? WRITE_ALLOWED : STRICT_ALLOWED;
+}
+
 const files = execFileSync(
   "git",
   ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "src"],
@@ -57,12 +80,13 @@ const violations = [];
 
 for (const file of files) {
   const text = readFileSync(file, "utf8");
+  const allowlist = allowlistFor(file);
   const importRegex =
     /import\s+(type\s+)?\{([^}]*)\}\s+from\s+["'](@advocatra\/(?:crypto|vault|sync))["']/g;
   for (const match of text.matchAll(importRegex)) {
     const names = match[2];
     const pkg = match[3];
-    const allowed = ALLOWED[pkg] ?? new Set();
+    const allowed = allowlist[pkg] ?? new Set();
     for (const rawName of names
       .split(",")
       .map((n) => n.trim())

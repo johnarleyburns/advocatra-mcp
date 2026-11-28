@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Advocatra MCP
 
-A local, **read-only** MCP server for [Advocatra](https://github.com/johnarleyburns/advocatra),
+A local MCP server for [Advocatra](https://github.com/johnarleyburns/advocatra),
 so Claude/opencode running on your own machine can answer questions about
 clients, matters, tasks and deadlines — without ever sending real names,
-SSNs/EINs, addresses, phone numbers or emails to the model, and without any
-ability to create, edit, or delete anything.
+SSNs/EINs, addresses, phone numbers or emails to the model — and now log a
+small set of case-management actions directly: creating a task, marking one
+done, and adding an activity-log entry. Everything else (taxpayers,
+matters, correspondence, documents) stays read-only; see
+[`CLAUDE.md`](CLAUDE.md) for why that line was drawn there specifically.
 
 ## Architecture in one sentence
 
@@ -22,7 +25,12 @@ Working end-to-end against a vault built with `@advocatra/vault`'s
 `createVault`, with 9 read-only tools (`list_taxpayers`, `get_taxpayer`,
 `list_matters`, `list_tasks`, `get_upcoming_deadlines`,
 `list_correspondence`, `list_documents`, `list_activity`, `search`), all
-PII-redacted per the policy in [`CLAUDE.md`](CLAUDE.md).
+PII-redacted per the policy in [`CLAUDE.md`](CLAUDE.md), plus 3 write
+tools (`create_task`, `update_task_status`, `add_activity_log_entry`)
+that acquire the single-editing lease and upload a new encrypted
+snapshot the same way a native app would — never taxpayers, matters,
+correspondence, or documents, and never a tool that requires real PII as
+input. See [`CLAUDE.md`](CLAUDE.md) for the scope decision.
 
 Unlocks with your real vault passphrase or recovery code, the same way a
 browser or native app would — never a raw key file. See `CLAUDE.md`'s
@@ -58,5 +66,5 @@ pnpm start
 pnpm typecheck
 pnpm lint
 pnpm test
-pnpm check:no-write-tools   # fails if any file imports a write/encrypt/upload-capable function
+pnpm check:no-write-tools   # fails if a file outside src/write/ imports a write/encrypt/upload-capable function
 ```

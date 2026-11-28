@@ -3,7 +3,10 @@
 // Talks to the tenant's Vault Durable Object exactly the way a browser tab
 // would: logs in, holds the session cookie, downloads the encrypted
 // snapshot. Never calls anything that decrypts server-side (there is no
-// such thing to call) and never uploads — this server has no write path.
+// such thing to call) and never uploads itself — see
+// `write/cloud-write-client.ts` for the one subclass that does, which
+// reuses this class's session/login plumbing (hence `protected`, not
+// `private`, below) rather than duplicating it.
 
 import { type EncryptedEnvelope, EncryptedEnvelopeSchema } from "@advocatra/crypto";
 
@@ -17,15 +20,15 @@ export interface CloudClientConfig {
 }
 
 export class CloudClient {
-  private sessionCookie: string | null = null;
+  protected sessionCookie: string | null = null;
 
-  constructor(private readonly config: CloudClientConfig) {}
+  constructor(protected readonly config: CloudClientConfig) {}
 
-  private baseUrl(): string {
+  protected baseUrl(): string {
     return `https://${this.config.tenantHost}`;
   }
 
-  private async login(): Promise<void> {
+  protected async login(): Promise<void> {
     const response = await fetch(`${this.baseUrl()}/login`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -47,7 +50,7 @@ export class CloudClient {
     this.sessionCookie = setCookie.split(";")[0] ?? null;
   }
 
-  private async authedFetch(
+  protected async authedFetch(
     path: string,
     init?: RequestInit,
     retried = false,

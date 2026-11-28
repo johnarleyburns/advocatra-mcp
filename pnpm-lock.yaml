@@ -194,6 +194,9 @@ importers:
       '@advocatra/crypto':
         specifier: workspace:*
         version: link:vendor/advocatra/packages/crypto
+      '@advocatra/sync':
+        specifier: workspace:*
+        version: link:vendor/advocatra/packages/sync
       '@advocatra/vault':
         specifier: workspace:*
         version: link:vendor/advocatra/packages/vault
